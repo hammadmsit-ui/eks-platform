@@ -1,0 +1,9 @@
+
+.terraform/
+*.tfstate*
+*.tfvars
+tfplan
+evidence/
+db-secret.yaml
+trust.json
+lock.json
