@@ -30,6 +30,15 @@ resource "aws_iam_role_policy_attachment" "amazon_eks_cluster_policy" {
 }
 
 resource "aws_eks_cluster" "eks" {
+  #checkov:skip=CKV_AWS_39:Public access limited to one IP
+  #checkov:skip=CKV_AWS_339:1.36 is in standard support
+  enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+  encryption_config {
+    provider {
+      key_arn = aws_kms_key.eks.arn
+    }
+    resources = ["secrets"]
+  }
   # Name of the cluster.
   name = "eks"
 
@@ -61,6 +70,7 @@ resource "aws_eks_cluster" "eks" {
   # Ensure that IAM Role permissions are created before and deleted after EKS Cluster handling.
   # Otherwise, EKS will not be able to properly delete EKS managed EC2 infrastructure such as Security Groups.
   depends_on = [
+    aws_cloudwatch_log_group.eks,
     aws_iam_role_policy_attachment.amazon_eks_cluster_policy
   ]
 }

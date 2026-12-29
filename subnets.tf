@@ -9,7 +9,7 @@ resource "aws_subnet" "public_1" {
   availability_zone = "us-east-1a"
 
   # Required for EKS. Instances launched into the subnet should be assigned a public IP address
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false
 
   # A map of tags to assign to the resource
   tags = {
@@ -30,7 +30,7 @@ resource "aws_subnet" "public_2" {
   availability_zone = "us-east-1b"
 
   # Required for EKS. Instances launched into the subnet should be assigned a public IP address
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false
 
   # A map of tags to assign to the resource
   tags = {
