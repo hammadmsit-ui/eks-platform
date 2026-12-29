@@ -1,42 +1,73 @@
-# TERRAFORM + AWS + EKS 
-```
-𝘈𝘶𝘵𝘰𝘮𝘢𝘵𝘦 𝘗𝘳𝘰𝘷𝘪𝘴𝘪𝘰𝘯𝘪𝘯𝘨 𝘰𝘧 𝘒𝘶𝘣𝘦𝘳𝘯𝘦𝘵𝘦𝘴 𝘊𝘭𝘶𝘴𝘵𝘦𝘳𝘴 𝘰𝘯 𝘈𝘞𝘚 𝘸𝘪𝘵𝘩 𝘛𝘦𝘳𝘳𝘢𝘧𝘰𝘳𝘮
-```
+# AWS EKS Platform with Terraform
 
-## 🛡️ 2026 DevSecOps Enhancements (What You Will Learn)
-This repository contains raw Terraform code for EKS provisioning. In a 2026 DevSecOps context, raw IaC execution is prohibited without the following guardrails:
-1. **IaC Static Analysis:** Before `terraform apply` is ever run, the code must be scanned by tools like **tfsec**, **kics**, or **checkov** within the CI pipeline to ensure the EKS cluster isn't provisioned with public API endpoints or unencrypted EBS volumes.
-2. **OpenTofu Migration:** Due to Terraform's licensing changes, 2026 DevSecOps standards heavily favor **OpenTofu** as the open-source, drop-in replacement for Terraform to maintain vendor neutrality and community-driven governance.
+A hands-on lab that provisions an Amazon EKS cluster with Terraform and checks every change with GitHub Actions. It is built for learning and demonstration, not production.
 
-## Architectural Design
+## What it creates
 
-![Architectural Design](Architectural-Design/ArchitecturalDesign.png)
+- A VPC with 2 public and 2 private subnets across `us-east-1a` and `us-east-1b`
+- One NAT gateway
+- An EKS cluster (Kubernetes 1.36) with one Spot `t3.medium` node (Amazon Linux 2023) in the private subnets
+- IAM roles for the cluster and nodes
+- A KMS key for Kubernetes secrets, control plane logs (7-day retention) and a locked-down default security group
+- Remote Terraform state in S3 with versioning, encryption and locking
 
-For a text-based architecture diagram, deploy/destroy workflow, security notes, run validation, tagging guidance, and cost controls, see [docs/portfolio-runbook.md](docs/portfolio-runbook.md).
+## CI checks
 
-## Deploy Notes
+On each push to `main`, GitHub Actions runs:
 
-The public EKS API allow list is controlled by `cluster_endpoint_public_access_cidrs`. The default is the documentation CIDR `203.0.113.0/24`; replace it with your current operator/admin IP before planning:
+`terraform fmt` > `init` > `validate` > `plan` > Checkov
+
+It signs in to AWS through OIDC, so no AWS access keys are stored in GitHub. The role is limited to the `main` branch of this repository, with read-only access plus write access to the state lock file. The workflow never runs `apply`.
+
+## Security findings
+
+The first Checkov run had 29 passed and 9 failed checks. The next run passed after the changes below.
+
+| Check | Finding | Action |
+|---|---|---|
+| CKV_AWS_37 | Control plane logging off | Fixed: all 5 log types on |
+| CKV_AWS_58 | Secrets not encrypted with KMS | Fixed: KMS key with rotation |
+| CKV2_AWS_12 | Default security group open | Fixed: all rules removed |
+| CKV_AWS_130 (2 subnets) | Public IPs assigned by default | Fixed: turned off |
+| CKV_AWS_39 | Public API endpoint on | Skipped: needed from a laptop, limited to one IP |
+| CKV2_AWS_11 | No VPC flow logs | Skipped: deferred to control lab cost |
+| CKV_AWS_339 | Kubernetes version not recognized | Skipped: 1.36 is in standard support |
+| CKV2_AWS_19 | Elastic IP not attached to EC2 | Skipped: attached to the NAT gateway |
+
+The new log group also skips CKV_AWS_158 (default encryption is enough for a lab) and CKV_AWS_338 (short retention).
+
+## Deployment status
+
+On December 25, 2026 the base configuration was applied (23 resources), an NGINX test page returned HTTP 200, and everything was destroyed.
+
+The security fixes above were added afterward. They pass `plan` and Checkov but have **not yet been applied**.
+
+## How to run
+
+You need Terraform 1.11 or later, AWS CLI, kubectl and an AWS account. Change the bucket name in `backend.tf` to your own.
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-terraform plan -var-file=terraform.tfvars
+cp terraform.tfvars.example terraform.tfvars   # set your public IP with /32
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+aws eks update-kubeconfig --name eks --region us-east-1
+kubectl get nodes
 ```
 
-The Kubernetes sample no longer stores database passwords directly in `deployment.yaml`. Create a real secret from the template before applying the workload:
+Destroy when finished. The EKS control plane and NAT gateway bill by the hour.
 
 ```bash
-cp db-secret.template.yaml db-secret.yaml
-# edit db-secret.yaml locally, then:
-kubectl apply -f db-secret.yaml
-kubectl apply -f deployment.yaml -f service.yaml
+terraform destroy
 ```
 
-The deployment includes HTTP/TCP probes, resource requests/limits, and basic pod/container security contexts. For production, split MySQL into its own StatefulSet or use a managed database; the sidecar-style MySQL container remains here only to keep the tutorial self-contained.
+## Limits and next steps
 
-## Thanks for watching
+- A single NAT gateway and a single Spot node give no high availability.
+- Apply the security fixes and confirm the cluster still works.
+- Add VPC flow logs.
+- Deploy an application with Argo CD.
 
-```
-Harshhaa Vardhan Reddy
-                           -- Devops Engineer 
-```
+## Credit
+
+Based on [project-48-terraform-aws-eks](https://github.com/DevCloudNinjas/DevOps-Projects/tree/master/project-48-terraform-aws-eks) from DevCloudNinjas. The sample Kubernetes YAML files and the runbook in `docs/` come from the original project and may not match the settings above.
